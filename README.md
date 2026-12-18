@@ -16,8 +16,8 @@ Running the image without any arguments:
 
 Welcome to the Formcentric Java Base image.
 
-  Java Version  : 21.0.6 (Eclipse Adoptium)
-  Java Home     : /opt/java/openjdk
+  Java Version  : 21.0.13.1 (BellSoft)
+  Java Home     : /usr/lib/jvm/liberica21-container-jre
   Java Temp Dir : /tmp
 
   User Name     : formcentric
@@ -41,8 +41,8 @@ Passing JVM and command line arguments:
 
 Welcome to the Formcentric Java Base image.
 
-  Java Version  : 21.0.6 (Eclipse Adoptium)
-  Java Home     : /opt/java/openjdk
+  Java Version  : 21.0.13.1 (BellSoft)
+  Java Home     : /usr/lib/jvm/liberica21-container-jre
   Java Temp Dir : /my-tmp
 
   User Name     : formcentric
@@ -75,8 +75,8 @@ COPY --chown=formcentric:formcentric my-application.jar /formcentric/app.jar
 
 ## Images
 
-Formcentric base images are built directly from the official Eclipse Temurin (OpenJDK) binaries published by
-[Adoptium](https://adoptium.net) and come in the following flavors:
+Formcentric base images are built on the official [BellSoft Liberica](https://bell-sw.com/libericajdk/) images
+`bellsoft/liberica-runtime-container` (Alpaquita Linux, glibc) and come in the following flavors:
 
 ### Java 25
 
@@ -88,20 +88,13 @@ Formcentric base images are built directly from the official Eclipse Temurin (Op
 - `ghcr.io/formcentric/java-base:21-jre`
 - `ghcr.io/formcentric/java-base:21-jdk`
 
-### Java 17
-
-- `ghcr.io/formcentric/java-base:17-jre`
-- `ghcr.io/formcentric/java-base:17-jdk`
-
 ## Development
 
-Each `temurin/<version>/` directory holds the JVM install steps needed to build our own image, but no
-Dockerfile — it is generated at build time by vendoring the matching build steps from
-[adoptium/containers](https://github.com/adoptium/containers) and appending `temurin/Dockerfile.footer`.
-To build a Dockerfile locally, e.g. for Java 21 JDK:
+Each `liberica/<version>/` directory is the build context for one Java version. All versions share
+`liberica/Dockerfile`, which takes the Liberica base image as build argument `BASE_IMAGE`.
+To build an image locally, e.g. for Java 21 JDK:
 
 ```
-> scripts/generate-temurin-dockerfile.sh 21 jdk temurin/21
-> cp app/target/app.jar temurin/21
-> docker build temurin/21
+> cp app/target/app.jar liberica/21
+> docker build -f liberica/Dockerfile --build-arg BASE_IMAGE=bellsoft/liberica-runtime-container:jdk-21-glibc liberica/21
 ```

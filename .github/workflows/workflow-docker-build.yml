@@ -15,10 +15,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/java-base
-  # Ref in adoptium/containers to vendor the eclipse-temurin build steps from.
-  # Pinned to 'main' so new Temurin patch releases are picked up by the daily
-  # scheduled build without a manual version-bump commit in this repo.
-  ADOPTIUM_CONTAINERS_REF: main
+  BASE_IMAGE_NAME: docker.io/bellsoft/liberica-runtime-container
 
 jobs:
   build-and-push:
@@ -31,19 +28,27 @@ jobs:
         name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       -
-        name: Generate Dockerfile from adoptium/containers
-        id: generate-dockerfile
+        name: Resolve Liberica base image
+        id: base-image
         run: |
           JAVA_MAJOR_VERSION="$(basename ${{ inputs.docker-context }})"
-          scripts/generate-temurin-dockerfile.sh "${JAVA_MAJOR_VERSION}" "${{ inputs.jvm-type }}" "${{ inputs.docker-context }}"
+          BASE_IMAGE_TAG="${BASE_IMAGE_NAME}:${{ inputs.jvm-type }}-${JAVA_MAJOR_VERSION}-glibc"
 
-          JAVA_VERSION_MATCHES="$(grep -c '^ENV JAVA_VERSION=jdk-' ${{ inputs.docker-context }}/Dockerfile)"
-          if [ "${JAVA_VERSION_MATCHES}" -ne 1 ]; then
-            echo "::error::Expected exactly one ENV JAVA_VERSION=jdk-... line in generated Dockerfile, found ${JAVA_VERSION_MATCHES}"
+          # Pin the digest so the version tag matches the image that is built
+          BASE_IMAGE_DIGEST="$(docker buildx imagetools inspect "${BASE_IMAGE_TAG}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          BASE_IMAGE="${BASE_IMAGE_NAME}@${BASE_IMAGE_DIGEST}"
+
+          # e.g. "java.runtime.version = 21.0.13.1+5-LTS" -> "21.0.13.1_5"
+          JAVA_VERSION="$(docker run --rm "${BASE_IMAGE}" java -XshowSettings:properties -version 2>&1 \
+            | sed -n 's/^ *java\.runtime\.version = \([0-9.]*+[0-9]*\).*/\1/p' \
+            | tr '+' '_')"
+          if [ -z "${JAVA_VERSION}" ]; then
+            echo "::error::Could not determine Java version of ${BASE_IMAGE_TAG} (${BASE_IMAGE})"
             exit 1
           fi
 
-          JAVA_VERSION="$(sed -n 's/^ENV JAVA_VERSION=jdk-//p' ${{ inputs.docker-context }}/Dockerfile | tr '+' '_')"
+          echo "Using ${BASE_IMAGE_TAG} (${BASE_IMAGE}), Java ${JAVA_VERSION}"
+          echo "base-image=${BASE_IMAGE}" >> "$GITHUB_OUTPUT"
           echo "java-version=${JAVA_VERSION}" >> "$GITHUB_OUTPUT"
       -
         name: Copy sample app to Docker context dir
@@ -63,8 +68,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=match,pattern=(\d+).*,group=1,priority=101,value=${{ steps.generate-dockerfile.outputs.java-version }}
-            type=raw,priority=102,value=${{ steps.generate-dockerfile.outputs.java-version }}
+            type=match,pattern=(\d+).*,group=1,priority=101,value=${{ steps.base-image.outputs.java-version }}
+            type=raw,priority=102,value=${{ steps.base-image.outputs.java-version }}
           flavor: |
             latest=false
             suffix=-${{ inputs.jvm-type }}
@@ -82,6 +87,9 @@ jobs:
         with:
           platforms: amd64,arm64
           context: ${{ inputs.docker-context }}
+          file: liberica/Dockerfile
+          build-args: |
+            BASE_IMAGE=${{ steps.base-image.outputs.base-image }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
